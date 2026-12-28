@@ -89,6 +89,7 @@ AGENT_SRCS := \
 
 ifneq ($(or $(CONFIG_ZMESH_AGENT_MOD_QWRT),$(CONFIG_ZMESH_AGENT_MOD_QWRT_QCOM)),)
   AGENT_SRCS += $(PKG_BUILD_DIR)/src/backends/backend_qwrt.c
+  AGENT_SRCS += $(PKG_BUILD_DIR)/src/backends/backend_qwrt_mtk7.c
 endif
 ifneq ($(CONFIG_ZMESH_AGENT_MOD_ZWRT),)
   AGENT_SRCS += $(PKG_BUILD_DIR)/src/backends/backend_zwrt.c

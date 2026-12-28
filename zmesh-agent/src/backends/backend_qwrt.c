@@ -29,6 +29,7 @@
 #endif
 
 #include "zmesh_backend_qwrt.h"
+#include "zmesh_backend_qwrt_mtk7.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -603,6 +604,27 @@ static ZMESH_NOINLINE zmesh_err_t qwrt_exec_argv(const char *const argv[],
 	if (out_exit_code)
 		*out_exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : 128;
 	return ZMESH_OK;
+}
+
+/* Bridge the isolated MTK 7.x closed-source adapter to this backend's
+ * sysroot/journal-aware command executor without exposing internal state. */
+static zmesh_err_t qwrt_mtk7_exec_adapter(const char *const argv[],
+					  uint32_t timeout_ms,
+					  char *out_stdout, size_t out_cap,
+					  int *out_exit_code, void *priv)
+{
+	(void)priv;
+	return qwrt_exec_argv(argv, timeout_ms, out_stdout, out_cap, out_exit_code);
+}
+
+static struct zmesh_qwrt_mtk7_io qwrt_mtk7_io(void)
+{
+	struct zmesh_qwrt_mtk7_io io = {
+		.exec    = qwrt_mtk7_exec_adapter,
+		.priv    = NULL,
+		.dry_run = g_qwrt.dry_run
+	};
+	return io;
 }
 
 static ZMESH_NOINLINE zmesh_err_t exec_mtk_set(const char *ctl, const char *ifn, const char *kv)
@@ -1353,6 +1375,11 @@ static ZMESH_NOINLINE void probe_mtk_radios_into(const struct zmesh_qwrt_board_i
 		parse_mtk_dat_meta(slot, r);
 		(void)snprintf(r->ctrl_dir, sizeof(r->ctrl_dir), "%s/hostapd", bi->wpad_varrun);
 		parse_hostapd_conf_meta(bi->wpad_varrun, r);
+		if (zmesh_qwrt_mtk7_detect(bi)) {
+			struct zmesh_qwrt_mtk7_io io = qwrt_mtk7_io();
+
+			zmesh_qwrt_mtk7_probe_live_radio(r, &io);
+		}
 
 		(void)snprintf(rel, sizeof(rel), "/sys/class/net/%s/address", r->ifname);
 		if (read_line_rel(rel, val, sizeof(val)))
@@ -3775,6 +3802,15 @@ static zmesh_err_t qwrt_collect_stas(struct zmesh_sta_metric_ir *stas,
 	if (qwrt_probe_radios(g_qwrt.query_radios, ZMESH_MAX_RADIOS, &rcnt,
 			      NULL, 0U, NULL, 0U) != ZMESH_OK)
 		return ZMESH_OK;
+
+	/* MTK 7.x closed-source driver quirk lives in its own translation unit. */
+	if (zmesh_qwrt_mtk7_detect(&g_qwrt.query_bi)) {
+		struct zmesh_qwrt_mtk7_io io = qwrt_mtk7_io();
+
+		return zmesh_qwrt_mtk7_collect_stas(&g_qwrt.query_bi,
+						    g_qwrt.query_radios, rcnt,
+						    stas, max_stas, count_out, &io);
+	}
 
 	for (i = 0U; i < rcnt && total < max_stas; ++i) {
 		const struct zmesh_radio_ir *r = &g_qwrt.query_radios[i];
